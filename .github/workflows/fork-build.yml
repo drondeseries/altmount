@@ -1,0 +1,79 @@
+name: Fork Docker Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit SHA to build
+        required: true
+        type: string
+        default: main
+      tag:
+        description: Image tag (blank uses test-<short-sha>)
+        required: false
+        type: string
+        default: ""
+      version:
+        description: VERSION build argument
+        required: true
+        type: string
+        default: fork
+      push:
+        description: Push image to ghcr.io/drondeseries/altmount
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Resolve tag
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          short_sha=$(git rev-parse --short=10 HEAD)
+          tag="$INPUT_TAG"
+          if [ -z "$tag" ]; then tag="test-${short_sha}"; fi
+          tag=$(printf '%s' "$tag" | sed 's/[^a-zA-Z0-9._-]/-/g')
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - name: Log in to GHCR
+        if: inputs.push
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ inputs.push }}
+          tags: ghcr.io/drondeseries/altmount:${{ steps.meta.outputs.tag }}
+          build-args: |
+            VERSION=${{ inputs.version }}
+            BUILD_DATE=${{ steps.meta.outputs.timestamp }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/drondeseries/altmount
+            org.opencontainers.image.revision=${{ steps.meta.outputs.commit }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false

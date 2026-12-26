@@ -23,6 +23,21 @@ on:
         required: false
         type: boolean
         default: true
+      postgres:
+        description: Run the optional PostgreSQL test target
+        required: false
+        type: boolean
+        default: false
+      web:
+        description: Typecheck, test, and build the frontend
+        required: false
+        type: boolean
+        default: true
+      sdk:
+        description: Run SDK tests when an SDK package exists
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,6 +45,7 @@ permissions:
 jobs:
   go:
     name: Go tests
+    if: inputs.packages != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -57,3 +73,42 @@ jobs:
             args+=(-run "$RUN_PATTERN")
           fi
           go test "${args[@]}" "${pkgs[@]}"
+
+  web:
+    name: Frontend
+    if: inputs.web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: bun install --frozen-lockfile
+      - name: Test frontend utilities
+        working-directory: frontend
+        run: npm test
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+  optional-stack-notice:
+    name: Optional stack inputs
+    if: inputs.postgres || inputs.sdk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report unsupported optional targets
+        env:
+          POSTGRES: ${{ inputs.postgres }}
+          SDK: ${{ inputs.sdk }}
+        run: |
+          if [ "$POSTGRES" = "true" ]; then echo "::notice::AltMount has no PostgreSQL-specific test target; its Go suite uses SQLite."; fi
+          if [ "$SDK" = "true" ]; then echo "::notice::AltMount has no separate SDK package."; fi
