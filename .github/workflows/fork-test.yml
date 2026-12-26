@@ -1,0 +1,59 @@
+name: Fork Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit SHA to test
+        required: true
+        type: string
+        default: main
+      packages:
+        description: Space-separated Go package patterns
+        required: false
+        type: string
+        default: ./...
+      run:
+        description: Optional go test -run regex
+        required: false
+        type: string
+        default: ""
+      race:
+        description: Run Go tests with -race
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run Go tests
+        shell: bash
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          RUN_PATTERN: ${{ inputs.run }}
+          RACE: ${{ inputs.race }}
+        run: |
+          read -r -a pkgs <<< "$PACKAGES"
+          args=(-v -count=1)
+          if [ "$RACE" = "true" ]; then
+            args+=(-race)
+          fi
+          if [ -n "$RUN_PATTERN" ]; then
+            args+=(-run "$RUN_PATTERN")
+          fi
+          go test "${args[@]}" "${pkgs[@]}"
